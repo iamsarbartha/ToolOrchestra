@@ -1,3 +1,6 @@
+
+# ------- Spawn the vllm servers with orchestrator (5000), agent(5001) and user (5002) LLMs
+
 CUDA_VISIBLE_DEVICES=0 vllm serve nvidia/Nemotron-Orchestrator-8B --served-model-name nemotron-agent --enable-auto-tool-choice --tool-call-parser qwen3_xml --host 127.0.0.1 --port 5000 --dtype auto
  --max-model-len 16536 
 sleep(120)
@@ -5,13 +8,15 @@ sleep(120)
 CUDA_VISIBLE_DEVICES=1 vllm serve Qwen/Qwen3.5-4B --host 127.0.0.1 --port 5001 --dtype auto --served-model-name qwen-user
 sleep(120)
 
-CUDA_VISIBLE_DEVICES=1 vllm serve Qwen/Qwen3.5-4B --served-model-name qwen-user --host 127.0.0.1 --port 5001 --dtype bfloat16 --enable-auto-tool-choice --tool-call-parser qwen3_xml --gpu-memory-utilization 0.5
+CUDA_VISIBLE_DEVICES=1 vllm serve Qwen/Qwen3.5-4B --served-model-name qwen-agent --host 127.0.0.1 --port 5001 --dtype auto --enable-auto-tool-choice --tool-call-parser qwen3_xml --gpu-memory-utilization 0.4
 
-CUDA_VISIBLE_DEVICES=1 vllm serve Qwen/Qwen3.5-4B --served-model-name qwen-user --host 127.0.0.1 --port 5001 --dtype bfloat16 --enable-auto-tool-choice --tool-call-parser qwen3_xml --gpu-memory-utilization 0.4
+CUDA_VISIBLE_DEVICES=1 vllm serve Qwen/Qwen3.5-9B --served-model-name qwen-user --host 127.0.0.1 --port 5002 --dtype auto --enable-auto-tool-choice --tool-call-parser qwen3_xml --gpu-memory-utilization 0.6
 
 export OPENAI_API_BASE=http://localhost:4000/v1
 export OPENAI_BASE_URL=http://localhost:4000/v1
 export OPENAI_API_KEY=EMPTY
+
+# ----- Initial Run commands with litellm... Can be ignored for the main run
 
 litellm --config litellm_taubench.yaml --port 4000
 
@@ -22,3 +27,21 @@ tau2 run \
   --num-trials 1 \
   --num-tasks 1 \
   --max-concurrency 1 \
+
+
+
+# ----- Current Run command
+
+cd ToolOrchestra/evaluation/tau2-bench/
+
+python tau2/cli.py \
+--domain airline \
+--orchestrator-llm nemotron-agent \
+--agent-llm qwen-agent \
+--user-llm qwen-user \
+--num-trials 1 \
+--task_path ../../data/tau2/domains/airline/original_tasks.json \
+--max-steps 50 \
+--max-concurrency 1 \
+--output_file outputs/airline_orchestrator.json \
+--save-to outputs/airline_orchestrator
