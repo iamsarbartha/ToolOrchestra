@@ -12,6 +12,8 @@ from tau2.config import (
     DEFAULT_LLM_ARGS_AGENT,
     DEFAULT_LLM_ARGS_USER,
     DEFAULT_LLM_USER,
+    DEFAULT_LLM_ORCHESTRATOR,
+    DEFAULT_LLM_ARGS_ORCHESTRATOR,
     DEFAULT_LOG_LEVEL,
     DEFAULT_MAX_CONCURRENCY,
     DEFAULT_MAX_ERRORS,
@@ -27,167 +29,110 @@ from tau2.utils.utils import get_now
 
 
 class RunConfig(BaseModel):
-    domain: Annotated[
-        str,
-        Field(
-            description="The domain to run the simulation on",
-            default="airline",
-        ),
-    ]
-    model_config_path: Annotated[
-        str,
-        Field(
-            description="The path to model config",
-            default=None,
-        ),
-    ]
-    task_set_name: Annotated[
-        Optional[str],
-        Field(
-            description="The task set to run the simulation on. If not provided, will load default task set for the domain.",
-            default=None,
-        ),
-    ]
-    task_ids: Annotated[
-        Optional[list[str]],
-        Field(
-            description="The task IDs to run the simulation on",
-            default=None,
-        ),
-    ]
-    num_tasks: Annotated[
-        Optional[int],
-        Field(
-            description="The number of tasks to run the simulation on",
-            default=None,
-        ),
-    ]
-    is_remote: Annotated[
-        bool,
-        Field(
-            description="Whether to run the simulation remotely",
-            default=False,
-        ),
-    ]
-    agent: Annotated[
-        str,
-        Field(
-            description="The type of agent to run the simulation on",
-            default="llm_agent",
-        ),
-    ]
-    task_path: Annotated[
-        str,
-        Field(
-            description="The path to tasks",
-            default="",
-        ),
-    ]
-    output_file: Annotated[
-        str,
-        Field(
-            description="The output file path",
-            default="",
-        ),
-    ]
-    cur_transfer_dir: Annotated[
-        str,
-        Field(
-            description="The directory to transfer files",
-            default="",
-        ),
-    ]
-    llm_agent: Annotated[
-        str,
-        Field(
-            description="The model to use for the agent",
-            default=DEFAULT_LLM_AGENT,
-        ),
-    ]
-    llm_args_agent: Annotated[
-        dict,
-        Field(
-            description="The arguments to pass to the LLM for the agent",
-            default_factory=lambda: deepcopy(DEFAULT_LLM_ARGS_AGENT),
-        ),
-    ]
-    user: Annotated[
-        str,
-        Field(
-            description="The type of user to run the simulation on",
-            default="user_simulator",
-        ),
-    ]
-    llm_user: Annotated[
-        str,
-        Field(
-            description="The model to use for the user",
-            default=DEFAULT_LLM_USER,
-        ),
-    ]
-    llm_args_user: Annotated[
-        dict,
-        Field(
-            description="The arguments to pass to the LLM for the user",
-            default_factory=lambda: deepcopy(DEFAULT_LLM_ARGS_USER),
-        ),
-    ]
-    num_trials: Annotated[
-        int,
-        Field(
-            description="The number of trials to run the simulation on",
-            default=DEFAULT_NUM_TRIALS,
-        ),
-    ]
-    max_steps: Annotated[
-        int,
-        Field(
-            description="The maximum number of steps to run the simulation",
-            default=DEFAULT_MAX_STEPS,
-        ),
-    ]
-    max_errors: Annotated[
-        int,
-        Field(
-            description="The maximum number of tool errors allowed in a row in the simulation",
-            default=DEFAULT_MAX_ERRORS,
-        ),
-    ]
-    save_to: Annotated[
-        Optional[str],
-        Field(
-            description="The path to json file where to save the simulation results",
-            default=DEFAULT_SAVE_TO,
-        ),
-    ]
-    max_concurrency: Annotated[
-        int,
-        Field(
-            description="The maximum number of concurrent simulations to run",
-            default=DEFAULT_MAX_CONCURRENCY,
-        ),
-    ]
-    seed: Annotated[
-        Optional[int],
-        Field(
-            description="The seed to use for the simulation",
-            default=DEFAULT_SEED,
-        ),
-    ]
-    log_level: Annotated[
-        Optional[str],
-        Field(
-            description="The log level to use for the simulation",
-            default=DEFAULT_LOG_LEVEL,
-        ),
-    ]
-    use_model_tool: Annotated[
-        Optional[bool],
-        Field(
-            description="use model as tool",
-            default=False,
-        ),
-    ]
+    domain: str = Field(
+        default="airline",
+        description="The domain to run the simulation on",
+    )
+    model_config_path: Optional[str] = Field(
+        default=None,
+        description="The path to model config",
+    )
+    task_set_name: Optional[str] = Field(
+        default=None,
+        description="The task set to run the simulation on. If not provided, will load default task set for the domain.",
+    )
+    task_ids: Optional[list[str]] = Field(
+        default=None,
+        description="The task IDs to run the simulation on",
+    )
+    num_tasks: Optional[int] = Field(
+        default=None,
+        description="The number of tasks to run the simulation on",
+    )
+    is_remote: bool = Field(
+        default=False,
+        description="Whether to run the simulation remotely",
+    )
+    agent: str = Field(
+        default="llm_agent",
+        description="The type of agent to run the simulation on",
+    )
+    task_path: str = Field(
+        default="",
+        description="The path to tasks",
+    )
+    output_file: str = Field(
+        default="",
+        description="The output file path",
+    )
+    cur_transfer_dir: str = Field(
+        default="",
+        description="The directory to transfer files",
+    )
+    llm_agent: str = Field(
+        default=DEFAULT_LLM_AGENT,
+        description="The model to use for the agent",
+    )
+    llm_args_agent: dict = Field(
+        default_factory=lambda: deepcopy(DEFAULT_LLM_ARGS_AGENT),
+        description="The arguments to pass to the LLM for the agent",
+    )
+    user: str = Field(
+        default="user_simulator",
+        description="The type of user to run the simulation on",
+    )
+    llm_user: str = Field(
+        default=DEFAULT_LLM_USER,
+        description="The model to use for the user",
+    )
+    llm_args_user: dict = Field(
+        default_factory=lambda: deepcopy(DEFAULT_LLM_ARGS_USER),
+        description="The arguments to pass to the LLM for the user",
+    )
+    orchestrator_impl: str = Field(
+        default="llm_orchestrator",
+        description="The type of orchestrator to run the simulation on",
+    )
+    llm_orchestrator: str = Field(
+        default=DEFAULT_LLM_ORCHESTRATOR,
+        description="The model to use for the orchestrator",
+    )
+    llm_args_orchestrator: dict = Field(
+        default_factory=lambda: deepcopy(DEFAULT_LLM_ARGS_ORCHESTRATOR),
+        description="The arguments to pass to the LLM for the orchestrator",
+    )
+    num_trials: int = Field(
+        default=DEFAULT_NUM_TRIALS,
+        description="The number of trials to run the simulation on",
+    )
+    max_steps: int = Field(
+        default=DEFAULT_MAX_STEPS,
+        description="The maximum number of steps to run the simulation",
+    )
+    max_errors: int = Field(
+        default=DEFAULT_MAX_ERRORS,
+        description="The maximum number of tool errors allowed in a row in the simulation",
+    )
+    save_to: Optional[str] = Field(
+        default=DEFAULT_SAVE_TO,
+        description="The path to json file where to save the simulation results",
+    )
+    max_concurrency: int = Field(
+        default=DEFAULT_MAX_CONCURRENCY,
+        description="The maximum number of concurrent simulations to run",
+    )
+    seed: Optional[int] = Field(
+        default=DEFAULT_SEED,
+        description="The seed to use for the simulation",
+    )
+    log_level: Optional[str] = Field(
+        default=DEFAULT_LOG_LEVEL,
+        description="The log level to use for the simulation",
+    )
+    use_model_tool: Optional[bool] = Field(
+        default=False,
+        description="use model as tool",
+    )
 
     def validate(self) -> None:
         """
@@ -319,6 +264,19 @@ class UserInfo(BaseModel):
         description="The global simulation guidelines for the user.", default=None
     )
 
+class OrchestratorInfo(BaseModel):
+    """
+    Orchestrator information.
+    """
+
+    implementation: str = Field(description="The type of orchestrator.")
+    llm: Optional[str] = Field(description="The LLM used by the orchestrator.", default=None)
+    llm_args: Optional[dict] = Field(
+        description="The arguments to pass to the LLM for the orchestrator.", default=None
+    )
+    global_simulation_guidelines: Optional[str] = Field(
+        description="The global simulation guidelines for the orchestrator.", default=None
+    )
 
 class Info(BaseModel):
     """Information about the simulator."""

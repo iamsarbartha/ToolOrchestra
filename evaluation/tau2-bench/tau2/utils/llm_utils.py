@@ -1,3 +1,4 @@
+from genericpath import isfile
 import json
 import re
 import os
@@ -79,6 +80,18 @@ TOOL_PRICING = {
     "Qwen/Qwen3-8B": {
         "input_tokens_per_million": 0.2/1000000,
         "output_tokens_per_million": 0.2/1000000
+    },
+    "qwen-user": {
+        "input_tokens_per_million": 0.2/1000000,
+        "output_tokens_per_million": 0.2/1000000
+    },
+    "qwen-agent": {
+        "input_tokens_per_million": 0.2/1000000,
+        "output_tokens_per_million": 0.2/1000000
+    },
+    "nemotron-agent": {
+        "input_tokens_per_million": 0.15/1000000,
+        "output_tokens_per_million": 0.15/1000000
     },
     "claude-4.1-opus": {
         "input_tokens_per_million": 15/1000000,
@@ -503,9 +516,15 @@ def generate(
     cost = 0
     if role=='assistant' and ('qwen' in model.lower() or 'huggingface' in model.lower() or 'llama' in model.lower() or 'nemotron-ultra' in model.lower() or 'nemotron-super' in model.lower() or 'orchestrator' in model.lower()):
         if not 'nemotron-ultra' in model.lower() and not 'nemotron-super' in model.lower():
-            with open(model_config_path) as f:
-                model_config = json.load(f)[model]
-            config_idx = random.randint(0, len(model_config)-1)
+
+            #print(f"DEBUG: model: {model}, litellm_messages: {litellm_messages}, tools: {tools}")
+            model_config = None
+
+            config_idx = random.randint(0, 1)
+            if isfile(model_config_path):
+                with open(model_config_path) as f:
+                    model_config = json.load(f)[model]
+                config_idx = random.randint(0, len(model_config)-1)
         if use_model_tool:
             updated_tools = []
             for t in tools:
@@ -562,7 +581,7 @@ def generate(
                         'arguments': one_tool_call_arguments
                     })
         # mode_to_call = 'gpt-5'
-        print(f"DEBUG: model: {model}, updated_messages: {updated_messages}, updated_tools: {updated_tools}, response: {response}, mode_to_call: {mode_to_call}")
+        #print(f"DEBUG: model: {model}, updated_messages: {updated_messages}, updated_tools: {updated_tools}, response: {response}, mode_to_call: {mode_to_call}")
 
         if mode_to_call:
             if 'gpt-5' in mode_to_call:
@@ -580,7 +599,7 @@ def generate(
             else:
                 raise ValueError(f'Model {mode_to_call} is not supported')
             
-            print(f"DEBUG: mode_to_call: {mode_to_call}")
+            #print(f"DEBUG: mode_to_call: {mode_to_call}")
 
             if isinstance(response, str):
                 response_content = "Wait a minute, I will take it very soon"
@@ -671,8 +690,10 @@ def generate(
             'tool_calls': tool_calls,
         }
     else:
-        response = get_llm_response(model=model, messages=litellm_messages, tools=tools, return_raw_response=True, max_length=40000)
+        #print(f"DEBUG: model: {model}, litellm_messages: {litellm_messages}, tools: {tools}")
+        response = get_llm_response(model=model, messages=litellm_messages, tools=tools, return_raw_response=True, max_length=20000)
         tool_calls = []
+        #print(f"DEBUG: model: {model}, response: {response}")
         if not isinstance(response,str) and response.choices[0].message.tool_calls:
             for one_tool_call in response.choices[0].message.tool_calls:
                 tool_calls.append({

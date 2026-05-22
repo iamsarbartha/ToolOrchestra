@@ -15,6 +15,7 @@ from tau2.data_model.simulation import (
     RunConfig,
     SimulationRun,
     UserInfo,
+    OrchestratorInfo
 )
 from tau2.data_model.tasks import Task
 from tau2.environment.environment import Environment, EnvironmentInfo
@@ -135,10 +136,13 @@ def run_domain(config: RunConfig) -> Results:
         tasks=tasks,
         agent=config.agent,
         user=config.user,
+        orchestrator_impl=config.orchestrator_impl,
         llm_agent=config.llm_agent,
         llm_args_agent=config.llm_args_agent,
         llm_user=config.llm_user,
         llm_args_user=config.llm_args_user,
+        llm_orchestrator=config.llm_orchestrator,
+        llm_args_orchestrator=config.llm_args_orchestrator,
         num_trials=num_trials,
         max_steps=config.max_steps,
         max_errors=config.max_errors,
@@ -163,10 +167,13 @@ def run_tasks(
     tasks: list[Task],
     agent: str,
     user: str,
+    orchestrator_impl: str,
     llm_agent: Optional[str] = None,
     llm_args_agent: Optional[dict] = None,
     llm_user: Optional[str] = None,
     llm_args_user: Optional[dict] = None,
+    llm_orchestrator: Optional[str] = None,
+    llm_args_orchestrator: Optional[dict] = None,
     num_trials: int = 1,
     max_steps: int = 100,
     max_errors: int = 10,
@@ -236,10 +243,13 @@ def run_tasks(
         domain=domain,
         agent=agent,
         user=user,
+        orchestrator_impl=orchestrator_impl,
         llm_agent=llm_agent,
         llm_args_agent=llm_args_agent,
         llm_user=llm_user,
         llm_args_user=llm_args_user,
+        llm_orchestrator=llm_orchestrator,
+        llm_args_orchestrator=llm_args_orchestrator,
         num_trials=num_trials,
         max_steps=max_steps,
         max_errors=max_errors,
@@ -294,6 +304,8 @@ def run_tasks(
             llm_args_agent=llm_args_agent,
             llm_user=llm_user,
             llm_args_user=llm_args_user,
+            llm_orchestrator=llm_orchestrator,
+            llm_args_orchestrator=llm_args_orchestrator,
             max_steps=max_steps,
             max_errors=max_errors,
             evaluation_type=evaluation_type,
@@ -348,6 +360,8 @@ def run_task(
     llm_args_agent: Optional[dict] = None,
     llm_user: Optional[str] = None,
     llm_args_user: Optional[dict] = None,
+    llm_orchestrator: Optional[str] = None,
+    llm_args_orchestrator: Optional[dict] = None,
     max_steps: int = 100,
     max_errors: int = 10,
     evaluation_type: EvaluationType = EvaluationType.ALL,
@@ -453,7 +467,9 @@ def run_task(
         agent=agent,
         user=user,
         environment=environment,
-        task=task,
+        task=task, 
+        llm_orchestrator=llm_orchestrator,
+        llm_args_orchestrator=llm_args_orchestrator,
         max_steps=max_steps,
         max_errors=max_errors,
         seed=seed,
@@ -488,10 +504,13 @@ def get_info(
     domain: str,
     agent: str,
     user: str,
+    orchestrator_impl: str,
     llm_agent: Optional[str] = None,
     llm_args_agent: Optional[dict] = None,
     llm_user: Optional[str] = None,
     llm_args_user: Optional[dict] = None,
+    llm_orchestrator: Optional[str] = None,
+    llm_args_orchestrator: Optional[dict] = None,
     num_trials: int = 1,
     max_steps: int = 100,
     max_errors: int = 10,
@@ -508,6 +527,13 @@ def get_info(
         llm=llm_agent,
         llm_args=llm_args_agent,
     )
+
+    orchestrator_info = OrchestratorInfo(
+        implementation=orchestrator_impl,
+        llm=llm_orchestrator,
+        llm_args=llm_args_orchestrator,
+    )
+
     environment_info = get_environment_info(
         domain, include_tool_info=False
     )  # NOTE: Not saving tool info to avoid clutter.
@@ -518,6 +544,7 @@ def get_info(
         max_errors=max_errors,
         user_info=user_info,
         agent_info=agent_info,
+        orchestrator_info=orchestrator_info,
         environment_info=environment_info,
         seed=seed,
     )
