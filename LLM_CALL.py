@@ -313,6 +313,7 @@ def get_openai_client():
     return client
 
 def get_llm_response(model, messages, temperature=1.0, return_raw_response=False, tools=None, show_messages=False, model_type=None, max_length=1024, model_config=None, model_config_idx=0, model_config_path=None, payload=None, openai_client_type='azure_openai', **kwargs):
+    print(f"DEBUG: model: {model}")
     if isinstance(messages,str):
         messages = [{'role': 'user','content': messages}]
     if model in ['o3', 'o3-mini', 'gpt-4o', 'o3-high', 'gpt-5', 'gpt-5-mini', 'gpt-4.1', 'gpt-4o-mini']:
@@ -361,6 +362,7 @@ def get_llm_response(model, messages, temperature=1.0, return_raw_response=False
                 time.sleep(60)
         return answer
     elif model_type=='nv/dev':
+        print("welcome to nv/dev model")
         answer = ''
         updated_messages = []
         for m in messages:
@@ -398,12 +400,25 @@ def get_llm_response(model, messages, temperature=1.0, return_raw_response=False
             except Exception as error:
                 time.sleep(60)
         return answer
-    elif 'qwen' in model.lower() or model_type=='vllm':
+    elif 'qwen' in model.lower() or model_type=='vllm' or 'nemotron' in model.lower():
         answer = ''
         while answer=='':
-            config_idx = random.choice(range(len(model_config)))
-            ip_addr = model_config[config_idx]["ip_addr"]
-            port = model_config[config_idx]["port"]
+            print(f"DEBUG: ------- model: {model}")
+            #config_idx = random.choice(range(len(model_config)))
+            #ip_addr = model_config[config_idx]["ip_addr"]
+            #port = model_config[config_idx]["port"]
+            ip_addr = 'localhost'
+            if model == 'qwen-user':
+                port=5001
+            elif model == 'qwen-agent':
+                port=5002
+            else:
+                port=5000
+            #model = 'qwen-user'
+            if model == 'gpt-5':
+                print("Switched gpt-5 to nemotron-agent")
+                model = 'nemotron-agent'
+            print(f"ip_addr={ip_addr}, port={port}, model={model}")
             try:
                 vllm_client = OpenAI(
                     api_key="EMPTY",
