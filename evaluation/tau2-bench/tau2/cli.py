@@ -7,6 +7,9 @@ from tau2.config import (
     DEFAULT_LLM_TEMPERATURE_AGENT,
     DEFAULT_LLM_TEMPERATURE_USER,
     DEFAULT_LLM_USER,
+    DEFAULT_LLM_ORCHESTRATOR,
+    DEFAULT_LLM_TEMPERATURE_ORCHESTRATOR,
+    DEFAULT_ORCHESTRATOR_IMPLEMENTATION,
     DEFAULT_LOG_LEVEL,
     DEFAULT_MAX_ERRORS,
     DEFAULT_MAX_STEPS,
@@ -91,6 +94,24 @@ def main():
         help=f"The arguments to pass to the LLM for the user. Default is temperature={DEFAULT_LLM_TEMPERATURE_USER}.",
     )
     parser.add_argument(
+        "--orchestrator-impl",
+        type=str,
+        default=DEFAULT_ORCHESTRATOR_IMPLEMENTATION,
+        help=f"The orchestrator implementation to use. Default is {DEFAULT_ORCHESTRATOR_IMPLEMENTATION}.",
+    )
+    parser.add_argument(
+        "--orchestrator-llm",
+        type=str,
+        default=DEFAULT_LLM_ORCHESTRATOR,
+        help=f"The LLM to use for the orchestrator. Default is {DEFAULT_LLM_ORCHESTRATOR}.",
+    )
+    parser.add_argument(
+        "--orchestrator-llm-args",
+        type=dict,
+        default={"temperature": DEFAULT_LLM_TEMPERATURE_ORCHESTRATOR},
+        help=f"The arguments to pass to the LLM for the orchestrator. Default is temperature={DEFAULT_LLM_TEMPERATURE_ORCHESTRATOR}.",
+    )
+    parser.add_argument(
         "--task-set-name",
         type=str,
         default=None,
@@ -106,7 +127,7 @@ def main():
     parser.add_argument(
         "--num-tasks",
         type=int,
-        default=None,
+        default=1,
         help="The number of tasks to run.",
     )
     parser.add_argument(
@@ -155,6 +176,8 @@ def main():
         action='store_true',
     )
     args = parser.parse_args()
+    print(f"output_file={args.output_file}")
+    print(f"task_path={args.task_path}")
     run_domain(
             RunConfig(
                 domain=args.domain,
@@ -167,6 +190,9 @@ def main():
                 user=args.user,
                 llm_user=args.user_llm,
                 llm_args_user=args.user_llm_args,
+                orchestrator=args.orchestrator_impl,
+                llm_orchestrator=args.orchestrator_llm,
+                llm_args_orchestrator=args.orchestrator_llm_args,
                 num_trials=args.num_trials,
                 max_steps=args.max_steps,
                 max_errors=args.max_errors,
