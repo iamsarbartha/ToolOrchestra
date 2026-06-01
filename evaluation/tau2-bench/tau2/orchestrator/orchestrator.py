@@ -8,18 +8,7 @@ import os
 from loguru import logger
 import json
 
-def _log_with_time(msg: str, level: str = "INFO"):
-    """Helper function to log with timestamp."""
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
-    log_msg = f"[{timestamp}] {msg}"
-    if level == "DEBUG":
-        logger.debug(log_msg)
-    elif level == "WARNING":
-        logger.warning(log_msg)
-    elif level == "ERROR":
-        logger.error(log_msg)
-    else:
-        logger.info(log_msg)
+
 
 from tau2.agent.base import BaseAgent, is_valid_agent_history_message
 from tau2.agent.llm_agent import LLMSoloAgent
@@ -71,7 +60,9 @@ class Orchestrator:
         solo_mode: bool = False,
         cur_transfer_dir: str = None,
         model_config_path: str = None,
-        use_model_tool: bool = False
+        use_model_tool: bool = False,
+        agent_model_pool: Optional[list[str]] = None,
+        user_model_pool: Optional[list[str]] = None,
     ):
         self.domain = domain
         self.agent = agent
@@ -85,6 +76,10 @@ class Orchestrator:
         self.cur_transfer_dir = cur_transfer_dir
         self.use_model_tool = use_model_tool
         self.model_config_path = model_config_path
+        self.agent_model_pool = agent_model_pool or []
+        self.user_model_pool = user_model_pool or []
+        self.selected_agent_model = self.agent_model_pool[0] if self.agent_model_pool else None
+        self.selected_user_model = self.user_model_pool[0] if self.user_model_pool else None
         self.agent_state: Optional[Any] = None
         self.user_state: Optional[UserState] = None
         self.trajectory: list[Message] = []
@@ -97,6 +92,8 @@ class Orchestrator:
         self.from_role: Optional[Role] = None
         self.to_role: Optional[Role] = None
         self.message: Optional[Message] = None
+        self.step_interval = 5
+        self.log_contents = []
     
     def _safe_content(self, msg: Optional[Message]) -> str:
         if msg is None:
@@ -104,6 +101,30 @@ class Orchestrator:
         content = getattr(msg, "content", None)
         return content if isinstance(content, str) else ""
 
+    def _save_log_trace(self, filename: str = "orchestrator_log_trace.json"):
+        log_dir = "orchestrator_logs"
+        os.makedirs(log_dir, exist_ok=True)
+        path = os.path.join(log_dir, filename)
+        with open(path, "w") as f:
+            for log in self.log_contents:
+                f.write(log)
+        print(f"[Orchestrator] Log trace saved to {path}")
+        self.log_contents = []
+    
+    def _log_with_time(self, msg: str, level: str = "INFO"):
+        """Helper function to log with timestamp."""
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+        log_msg = f"[{timestamp}] {msg}"
+        self.log_contents.append(log_msg + "\n")
+        if level == "DEBUG":
+            logger.debug(log_msg)
+        elif level == "WARNING":
+            logger.warning(log_msg)
+        elif level == "ERROR":
+            logger.error(log_msg)
+        else:
+            logger.info(log_msg)
+    
     def _recent_trace(self, k: int = 8) -> list[dict]:
         trace = []
         for m in self.trajectory[-k:]:
@@ -136,13 +157,19 @@ class Orchestrator:
         # - user model generates UserMessage
         # - orchestrator model ONLY decides routing/policy/termination
         if not self.llm_orchestrator:
-            return {"next_role": self._default_next_role().value, "terminate": False}
+            return {
+                "next_role": self._default_next_role().value,
+                "terminate": False,
+                "agent_model": self.selected_agent_model,
+                "user_model": self.selected_user_model,
+            }
 
         policy = (
             "You are an orchestration controller. "
-            "Decide only routing/policy. Do not draft assistant/user text. "
+            "Decide only routing, policy and optimal model selection for both agent and user from the available pools to minimize the overall step count. Do not draft assistant/user text. "
             "Return strict JSON with keys: "
             "{\"next_role\": \"agent|user|env\", \"terminate\": true|false, "
+            "\"agent_model\": \"string|null\", \"user_model\": \"string|null\", "
             "\"termination_reason\": \"user_stop|agent_stop|max_steps|too_many_errors|null\", "
             "\"policy_note\": \"short string\"}."
         )
@@ -151,43 +178,61 @@ class Orchestrator:
             "from_role": self.from_role.value if self.from_role else None,
             "current_message_type": type(self.message).__name__ if self.message else None,
             "default_next_role": self._default_next_role().value,
+            "available_agent_models": self.agent_model_pool,
+            "available_user_models": self.user_model_pool,
             "recent_trace": self._recent_trace(),
+            "step_interval": self.step_interval,
         }
         messages = [
             UserMessage(role="user", content=f"{policy}\n\nContext:\n{json.dumps(context)}")
         ]
+        next_role = self._default_next_role().value
+        terminate = False
+        reason = None
+        policy_note = "skipping LLM decision, using default routing."
+        selected_agent_model = self.selected_agent_model
+        selected_user_model = self.selected_user_model
+        if self.step_count % self.step_interval == 0: 
+            om = generate(
+                model=self.llm_orchestrator,
+                messages=messages,
+                role="evaluator",
+                domain=self.domain,
+                **self.llm_orchestrator_args,
+            )
+            try:
+                raw = om.content if isinstance(om.content, str) else "{}"
+                decision = json.loads(raw)
+            except Exception:
+                decision = {}
 
-        om = generate(
-            model=self.llm_orchestrator,
-            messages=messages,
-            role="evaluator",
-            domain=self.domain,
-            **self.llm_orchestrator_args,
-        )
-        try:
-            raw = om.content if isinstance(om.content, str) else "{}"
-            decision = json.loads(raw)
-        except Exception:
-            decision = {}
-
-        valid = {"agent", "user", "env"}
-        next_role = decision.get("next_role")
-        if next_role not in valid:
-            next_role = self._default_next_role().value
-        terminate = bool(decision.get("terminate", False))
-        reason = decision.get("termination_reason")
-        if reason not in {None, "user_stop", "agent_stop", "max_steps", "too_many_errors"}:
-            reason = None
-
+            valid = {"agent", "user", "env"}
+            next_role = decision.get("next_role")
+            if next_role not in valid:
+                next_role = self._default_next_role().value
+            terminate = bool(decision.get("terminate", False))
+            reason = decision.get("termination_reason")
+            if reason not in {None, "user_stop", "agent_stop", "max_steps", "too_many_errors"}:
+                reason = None
+            policy_note = decision.get("policy_note", "")
+            candidate_agent_model = decision.get("agent_model")
+            if candidate_agent_model in self.agent_model_pool:
+                selected_agent_model = candidate_agent_model
+            candidate_user_model = decision.get("user_model")
+            if candidate_user_model in self.user_model_pool:
+                selected_user_model = candidate_user_model
+        print(f"[Orchestrator] Decision at step {self.step_count}: selected_agent_model={selected_agent_model}, selected_user_model={selected_user_model}, policy_note={policy_note}")
         return {
             "next_role": next_role,
             "terminate": terminate,
             "termination_reason": reason,
-            "policy_note": decision.get("policy_note", ""),
+            "policy_note": policy_note,
+            "agent_model": selected_agent_model,
+            "user_model": selected_user_model,
         }
 
     def _apply_orchestrator_routing(self):
-        _log_with_time("[Orchestrator] Starting orchestrator decision-making...")
+        self._log_with_time("[Orchestrator] Starting orchestrator decision-making...")
         decision = self._orchestrator_decide()
         if decision.get("terminate"):
             self.done = True
@@ -195,7 +240,23 @@ class Orchestrator:
             if reason is not None:
                 self.termination_reason = TerminationReason(reason)
         self.to_role = Role(decision["next_role"]) 
-        _log_with_time("[Orchestrator]  Finished applying orchestrator routing.")
+        self.selected_agent_model = decision.get("agent_model") or self.selected_agent_model
+        self.selected_user_model = decision.get("user_model") or self.selected_user_model
+        self._log_with_time("[Orchestrator]  Finished applying orchestrator routing.")
+
+    def _generate_user_message(self):
+        if hasattr(self.user, "generate_next_message_with_model") and self.selected_user_model:
+            return self.user.generate_next_message_with_model(
+                self.message, self.user_state, self.selected_user_model
+            )
+        return self.user.generate_next_message(self.message, self.user_state)
+
+    def _generate_agent_message(self):
+        if hasattr(self.agent, "generate_next_message_with_model") and self.selected_agent_model:
+            return self.agent.generate_next_message_with_model(
+                self.message, self.agent_state, self.selected_agent_model
+            )
+        return self.agent.generate_next_message(self.message, self.agent_state)
 
     def initialize(self):
         """
@@ -204,7 +265,8 @@ class Orchestrator:
         - Initialize the agent and user states.
         - Send the first message (default message from the agent to the user).
         """
-        _log_with_time(f"[Orchestrator] Starting initialization for task: {self.task.id}")
+        self.log_contents = []
+        self._log_with_time(f"[Orchestrator] Starting initialization for task: {self.task.id}")
         init_start = time.perf_counter()
         initial_state = self.task.initial_state
         # 85 initial_state None
@@ -239,14 +301,14 @@ class Orchestrator:
         # 114 initialization_data None
         # 115 initialization_actions None
         # 116 message_history []
-        _log_with_time(f"[Orchestrator] Initializing environment...")
+        self._log_with_time(f"[Orchestrator] Initializing environment...")
         env_init_start = time.perf_counter()
         self._initialize_environment(
             initialization_data=initialization_data,
             initialization_actions=initialization_actions,
             message_history=message_history,
         )
-        _log_with_time(f"[Orchestrator] Environment initialized in {time.perf_counter() - env_init_start:.3f}s")
+        self._log_with_time(f"[Orchestrator] Environment initialized in {time.perf_counter() - env_init_start:.3f}s")
 
         # Set seeds for the agent, user
         if self.seed is not None:
@@ -376,7 +438,7 @@ class Orchestrator:
                     self.termination_reason = TerminationReason.AGENT_STOP
 
         self.environment.sync_tools()
-        _log_with_time(f"[Orchestrator] Initialization completed in {time.perf_counter() - init_start:.3f}s, solo_mode={self.solo_mode}")
+        self._log_with_time(f"[Orchestrator] Initialization completed in {time.perf_counter() - init_start:.3f}s, solo_mode={self.solo_mode}")
 
     def run(self) -> SimulationRun:
         """
@@ -385,11 +447,11 @@ class Orchestrator:
         Returns:
             SimulationRun: The simulation run.
         """
-        _log_with_time(f"[Orchestrator] ========== Starting simulation run for task: {self.task.id} ==========")
+        self._log_with_time(f"[Orchestrator] ========== Starting simulation run for task: {self.task.id} ==========")
         start_time = get_now()
         start = time.perf_counter()
         self.initialize()
-        _log_with_time(f"[Orchestrator] Starting main loop, max_steps={self.max_steps}, max_errors={self.max_errors}")
+        self._log_with_time(f"[Orchestrator] Starting main loop, max_steps={self.max_steps}, max_errors={self.max_errors}")
         while not self.done:
             # with open(os.path.join(self.cur_transfer_dir,f"tau_loop_{self.step_count}"),'w') as f:
             #     f.write(f"263, tau self.step_count, {self.step_count}")
@@ -403,8 +465,9 @@ class Orchestrator:
                 self.termination_reason = TerminationReason.TOO_MANY_ERRORS
         # print(279,'finish all steps')
         duration = time.perf_counter() - start
-        _log_with_time(f"[Orchestrator] Simulation loop finished: total_steps={self.step_count}, termination_reason={self.termination_reason}, duration={duration:.3f}s")
+        self._log_with_time(f"[Orchestrator] Simulation loop finished: total_steps={self.step_count}, termination_reason={self.termination_reason}, duration={duration:.3f}s")
         messages = self.get_trajectory()
+
         res = get_cost(messages)
         if res is None:
             agent_cost, user_cost = None, None
@@ -423,7 +486,8 @@ class Orchestrator:
             messages=messages,
             seed=self.seed,
         )
-        _log_with_time(f"[Orchestrator] ========== Simulation completed for task: {self.task.id}, total_duration={duration:.3f}s, total_steps={self.step_count}, messages={len(messages)} ==========")
+        self._log_with_time(f"[Orchestrator] ========== Simulation completed for task: {self.task.id}, total_duration={duration:.3f}s, total_steps={self.step_count}, messages={len(messages)} ==========")
+        self._save_log_trace(filename=f"orchestrator_log_trace_{self.task.id}.log")
         return simulation_run
 
     def step(self):
@@ -443,7 +507,7 @@ class Orchestrator:
             "to_role": self.to_role.value if self.to_role is not None else None,
             "started_at": get_now(),
         }
-        _log_with_time(f"[Orchestrator] Step {self.step_count}: {self.from_role.value} -> {self.to_role.value}")
+        self._log_with_time(f"[Orchestrator] Step {self.step_count}: {self.from_role.value} -> {self.to_role.value}")
         logger.debug(
             f"Step {self.step_count}. Sending message from {self.from_role} to {self.to_role}"
         )
@@ -452,27 +516,26 @@ class Orchestrator:
         )
         # AGENT/ENV -> USER
         if self.from_role in [Role.AGENT, Role.ENV] and self.to_role == Role.USER:
-            _log_with_time(f"[Orchestrator] Step {self.step_count}: Generating user response...")
+            self._log_with_time(f"[Orchestrator] Step {self.step_count}: Generating user response...")
             step_timing["user_generation_started_at"] = get_now()
             user_gen_start = time.perf_counter()
-            user_msg, self.user_state = self.user.generate_next_message(
-                self.message, self.user_state
-            )
+            user_msg, self.user_state = self._generate_user_message()
             step_timing["user_generation_ended_at"] = get_now()
             step_timing["user_generation_duration_s"] = (
                 time.perf_counter() - user_gen_start
             )
-            _log_with_time(f"[Orchestrator] Step {self.step_count}: User response generated in {time.perf_counter() - user_gen_start:.3f}s")
+            self._log_with_time(f"[Orchestrator] Step {self.step_count}: User response generated in {time.perf_counter() - user_gen_start:.3f}s")
             user_msg.validate()
             if user_msg.raw_data is None:
                 user_msg.raw_data = {}
             if not isinstance(user_msg.raw_data, dict):
                 user_msg.raw_data = {"raw_response": user_msg.raw_data}
             user_msg.raw_data["step_timing"] = step_timing
+            user_msg.raw_data["selected_model"] = self.selected_user_model
             if UserSimulator.is_stop(user_msg):
                 self.done = True
                 self.termination_reason = TerminationReason.USER_STOP
-                _log_with_time(f"[Orchestrator] Step {self.step_count}: User sent STOP signal")
+                self._log_with_time(f"[Orchestrator] Step {self.step_count}: User sent STOP signal")
             self.trajectory.append(user_msg)
             self.message = user_msg
             self.from_role = Role.USER
@@ -487,39 +550,38 @@ class Orchestrator:
         elif (
             self.from_role == Role.USER or self.from_role == Role.ENV
         ) and self.to_role == Role.AGENT:
-            _log_with_time(f"[Orchestrator] Step {self.step_count}: Generating agent response...")
+            self._log_with_time(f"[Orchestrator] Step {self.step_count}: Generating agent response...")
             step_timing["agent_generation_started_at"] = get_now()
             agent_gen_start = time.perf_counter()
-            agent_msg, self.agent_state = self.agent.generate_next_message(
-                self.message, self.agent_state
-            )
+            agent_msg, self.agent_state = self._generate_agent_message()
             step_timing["agent_generation_ended_at"] = get_now()
             step_timing["agent_generation_duration_s"] = (
                 time.perf_counter() - agent_gen_start
             )
-            _log_with_time(f"[Orchestrator] Step {self.step_count}: Agent response generated in {time.perf_counter() - agent_gen_start:.3f}s")
+            self._log_with_time(f"[Orchestrator] Step {self.step_count}: Agent response generated in {time.perf_counter() - agent_gen_start:.3f}s")
             agent_msg.validate()
             if agent_msg.raw_data is None:
                 agent_msg.raw_data = {}
             if not isinstance(agent_msg.raw_data, dict):
                 agent_msg.raw_data = {"raw_response": agent_msg.raw_data}
             agent_msg.raw_data["step_timing"] = step_timing
+            agent_msg.raw_data["selected_model"] = self.selected_agent_model
             if self.agent.is_stop(agent_msg):
                 self.done = True
                 self.termination_reason = TerminationReason.AGENT_STOP
-                _log_with_time(f"[Orchestrator] Step {self.step_count}: Agent sent STOP signal")
+                self._log_with_time(f"[Orchestrator] Step {self.step_count}: Agent sent STOP signal")
             self.trajectory.append(agent_msg)
             self.message = agent_msg
             self.from_role = Role.AGENT
             # print(339,'agent_msg.is_tool_call()',agent_msg.is_tool_call())
             if agent_msg.is_tool_call():
                 self.to_role = Role.ENV
-                _log_with_time(f"[Orchestrator] Step {self.step_count}: Agent making tool call(s): {[tc.name for tc in agent_msg.tool_calls]}")
+                self._log_with_time(f"[Orchestrator] Step {self.step_count}: Agent making tool call(s): {[tc.name for tc in agent_msg.tool_calls]}")
             else:
                 self.to_role = Role.USER
             self._apply_orchestrator_routing()
             if agent_msg.is_tool_call():
-                _log_with_time(f"[Orchestrator] Step {self.step_count}: Agent making tool call(s): {[tc.name for tc in agent_msg.tool_calls]}")
+                self._log_with_time(f"[Orchestrator] Step {self.step_count}: Agent making tool call(s): {[tc.name for tc in agent_msg.tool_calls]}")
         
         # AGENT/USER -> ENV
         elif self.from_role in [Role.AGENT, Role.USER] and self.to_role == Role.ENV:
@@ -527,7 +589,7 @@ class Orchestrator:
             if not self.message.is_tool_call():
                 raise ValueError("Agent or User should send tool call to environment")
             tool_names = [tc.name for tc in self.message.tool_calls]
-            _log_with_time(f"[Orchestrator] Step {self.step_count}: Executing {len(tool_names)} tool call(s): {tool_names}")
+            self._log_with_time(f"[Orchestrator] Step {self.step_count}: Executing {len(tool_names)} tool call(s): {tool_names}")
             step_timing["tool_execution_started_at"] = get_now()
             tool_exec_start = time.perf_counter()
             tool_msgs = []
@@ -548,7 +610,7 @@ class Orchestrator:
                         "error": tool_msg.error if hasattr(tool_msg, "error") else False,
                     }
                 )
-                _log_with_time(f"[Orchestrator] Step {self.step_count}: Tool '{tool_call.name}' executed in {time.perf_counter() - single_tool_start:.3f}s, error={tool_msg.error if hasattr(tool_msg, 'error') else False}")
+                self._log_with_time(f"[Orchestrator] Step {self.step_count}: Tool '{tool_call.name}' executed in {time.perf_counter() - single_tool_start:.3f}s, error={tool_msg.error if hasattr(tool_msg, 'error') else False}")
             step_timing["tool_execution_ended_at"] = get_now()
             step_timing["tool_execution_duration_s"] = time.perf_counter() - tool_exec_start
             step_timing["tool_calls"] = tool_timings
@@ -558,7 +620,7 @@ class Orchestrator:
                 if not isinstance(self.message.raw_data, dict):
                     self.message.raw_data = {"raw_response": self.message.raw_data}
                 self.message.raw_data["step_timing"] = step_timing
-            _log_with_time(f"[Orchestrator] Step {self.step_count}: All tools executed in {time.perf_counter() - tool_exec_start:.3f}s")
+            self._log_with_time(f"[Orchestrator] Step {self.step_count}: All tools executed in {time.perf_counter() - tool_exec_start:.3f}s")
             assert len(self.message.tool_calls) == len(tool_msgs), (
                 "Number of tool calls and tool messages should be the same"
             )
@@ -584,7 +646,7 @@ class Orchestrator:
         step_timing["completed_at"] = get_now()
         step_timing["step_duration_s"] = time.perf_counter() - step_start
         self.environment.sync_tools()
-        _log_with_time(f"[Orchestrator] Step {self.step_count - 1} completed in {time.perf_counter() - step_start:.3f}s, trajectory_len={len(self.trajectory)}")
+        self._log_with_time(f"[Orchestrator] Step {self.step_count - 1} completed in {time.perf_counter() - step_start:.3f}s, trajectory_len={len(self.trajectory)}")
 
     def get_trajectory(self) -> list[Message]:
         """

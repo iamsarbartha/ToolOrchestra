@@ -188,6 +188,50 @@ class UserSimulator(BaseUser):
         state.messages.append(user_message)
         return user_message, state
 
+    def generate_next_message_with_model(
+        self, message: ValidUserInputMessage, state: UserState, llm_model: str
+    ) -> Tuple[UserMessage, UserState]:
+        """Generate the next user message using a per-turn model override."""
+        if isinstance(message, MultiToolMessage):
+            state.messages.extend(message.tool_messages)
+        else:
+            state.messages.append(message)
+        messages = state.system_messages + state.flip_roles()
+
+        assistant_message = generate(
+            model=llm_model,
+            messages=messages,
+            tools=self.tools,
+            role='user',
+            **self.llm_args,
+        )
+
+        user_response = assistant_message.content
+        logger.debug(f"Response: {user_response}")
+
+        user_message = UserMessage(
+            role="user",
+            content=user_response,
+            cost=assistant_message.cost,
+            usage=assistant_message.usage,
+            raw_data=assistant_message.raw_data,
+        )
+
+        if assistant_message.tool_calls is not None:
+            user_message.tool_calls = []
+            for tool_call in assistant_message.tool_calls:
+                user_message.tool_calls.append(
+                    ToolCall(
+                        id=tool_call.id,
+                        name=tool_call.name,
+                        arguments=tool_call.arguments,
+                        requestor="user",
+                    )
+                )
+
+        state.messages.append(user_message)
+        return user_message, state
+
 
 class DummyUser(UserSimulator):
     """A dummy user to run a agent solo simulation."""

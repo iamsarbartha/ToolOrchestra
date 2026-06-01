@@ -20,6 +20,9 @@ from tau2.config import (
 from tau2.data_model.simulation import RunConfig
 from tau2.run import get_options, run_domain
 
+AGENT_LLM_CHOICES = ["qwen-user", "qwen-agent"]
+USER_LLM_CHOICES = ["qwen-user", "qwen-agent"]
+
 
 def main():
     parser = argparse.ArgumentParser(description="Tau2 command line interface")
@@ -48,7 +51,14 @@ def main():
         "--agent-llm",
         type=str,
         default=DEFAULT_LLM_AGENT,
+        choices=AGENT_LLM_CHOICES,
         help=f"The LLM to use for the agent. Default is {DEFAULT_LLM_AGENT}.",
+    )
+    parser.add_argument(
+        "--agent-llm-pool",
+        type=str,
+        default="",
+        help="Comma-separated list of agent LLMs that orchestrator can choose from.",
     )
     parser.add_argument(
         "--task_path",
@@ -85,7 +95,14 @@ def main():
         "--user-llm",
         type=str,
         default=DEFAULT_LLM_USER,
+        choices=USER_LLM_CHOICES,
         help=f"The LLM to use for the user. Default is {DEFAULT_LLM_USER}.",
+    )
+    parser.add_argument(
+        "--user-llm-pool",
+        type=str,
+        default="",
+        help="Comma-separated list of user LLMs that orchestrator can choose from.",
     )
     parser.add_argument(
         "--user-llm-args",
@@ -178,6 +195,8 @@ def main():
     args = parser.parse_args()
     print(f"output_file={args.output_file}")
     print(f"task_path={args.task_path}")
+    agent_llm_pool = [m.strip() for m in args.agent_llm_pool.split(",") if m.strip()]
+    user_llm_pool = [m.strip() for m in args.user_llm_pool.split(",") if m.strip()]
     run_domain(
             RunConfig(
                 domain=args.domain,
@@ -186,9 +205,11 @@ def main():
                 num_tasks=args.num_tasks,
                 agent=args.agent,
                 llm_agent=args.agent_llm,
+                llm_agent_pool=agent_llm_pool or None,
                 llm_args_agent=args.agent_llm_args,
                 user=args.user,
                 llm_user=args.user_llm,
+                llm_user_pool=user_llm_pool or None,
                 llm_args_user=args.user_llm_args,
                 orchestrator=args.orchestrator_impl,
                 llm_orchestrator=args.orchestrator_llm,

@@ -73,6 +73,10 @@ class RunConfig(BaseModel):
         default=DEFAULT_LLM_AGENT,
         description="The model to use for the agent",
     )
+    llm_agent_pool: Optional[list[str]] = Field(
+        default=None,
+        description="Optional pool of models to use for the agent; orchestrator can choose per turn.",
+    )
     llm_args_agent: dict = Field(
         default_factory=lambda: deepcopy(DEFAULT_LLM_ARGS_AGENT),
         description="The arguments to pass to the LLM for the agent",
@@ -84,6 +88,10 @@ class RunConfig(BaseModel):
     llm_user: str = Field(
         default=DEFAULT_LLM_USER,
         description="The model to use for the user",
+    )
+    llm_user_pool: Optional[list[str]] = Field(
+        default=None,
+        description="Optional pool of models to use for the user; orchestrator can choose per turn.",
     )
     llm_args_user: dict = Field(
         default_factory=lambda: deepcopy(DEFAULT_LLM_ARGS_USER),
@@ -138,7 +146,10 @@ class RunConfig(BaseModel):
         """
         Validate the run config
         """
-        pass
+        if self.llm_agent_pool is None or len(self.llm_agent_pool) == 0:
+            self.llm_agent_pool = [self.llm_agent]
+        if self.llm_user_pool is None or len(self.llm_user_pool) == 0:
+            self.llm_user_pool = [self.llm_user]
 
 
 class NLAssertionCheck(BaseModel):

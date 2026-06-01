@@ -79,6 +79,7 @@ def get_tasks(
         )
     if num_tasks is not None:
         tasks = tasks[:num_tasks]
+        print(f"[INFO] Loaded {len(tasks)} tasks for task set {task_set_name} with task_ids={task_ids} and num_tasks={num_tasks}")
     return tasks
 
 
@@ -86,10 +87,12 @@ def make_run_name(config: RunConfig) -> str:
     """
     Make a run name from the run config
     """
-    clean_llm_agent_name = config.llm_agent.split("/")[-1]
+    base_agent_model = config.llm_agent_pool[0] if config.llm_agent_pool else config.llm_agent
+    clean_llm_agent_name = base_agent_model.split("/")[-1]
     agent_name = f"{config.agent}_{clean_llm_agent_name}"
 
-    clean_llm_user_name = config.llm_user.split("/")[-1]
+    base_user_model = config.llm_user_pool[0] if config.llm_user_pool else config.llm_user
+    clean_llm_user_name = base_user_model.split("/")[-1]
     user_name = f"{config.user}_{clean_llm_user_name}"
 
     return f"{get_now()}_{config.domain}_{agent_name}_{user_name}"
@@ -138,8 +141,10 @@ def run_domain(config: RunConfig) -> Results:
         user=config.user,
         orchestrator_impl=config.orchestrator_impl,
         llm_agent=config.llm_agent,
+        llm_agent_pool=config.llm_agent_pool,
         llm_args_agent=config.llm_args_agent,
         llm_user=config.llm_user,
+        llm_user_pool=config.llm_user_pool,
         llm_args_user=config.llm_args_user,
         llm_orchestrator=config.llm_orchestrator,
         llm_args_orchestrator=config.llm_args_orchestrator,
@@ -169,8 +174,10 @@ def run_tasks(
     user: str,
     orchestrator_impl: str,
     llm_agent: Optional[str] = None,
+    llm_agent_pool: Optional[list[str]] = None,
     llm_args_agent: Optional[dict] = None,
     llm_user: Optional[str] = None,
+    llm_user_pool: Optional[list[str]] = None,
     llm_args_user: Optional[dict] = None,
     llm_orchestrator: Optional[str] = None,
     llm_args_orchestrator: Optional[dict] = None,
@@ -231,6 +238,14 @@ def run_tasks(
         raise ValueError("Max steps must be greater than 0")
     if max_errors <= 0:
         raise ValueError("Max errors must be greater than 0")
+    llm_agent_pool = llm_agent_pool or ([llm_agent] if llm_agent else [])
+    llm_user_pool = llm_user_pool or ([llm_user] if llm_user else [])
+    if len(llm_agent_pool) == 0:
+        raise ValueError("llm_agent_pool cannot be empty")
+    if len(llm_user_pool) == 0:
+        raise ValueError("llm_user_pool cannot be empty")
+    llm_agent = llm_agent or llm_agent_pool[0]
+    llm_user = llm_user or llm_user_pool[0]
     random.seed(seed)
     seeds = [random.randint(0, 1000000) for _ in range(num_trials)]
     if "seed" in llm_args_agent:
@@ -245,8 +260,10 @@ def run_tasks(
         user=user,
         orchestrator_impl=orchestrator_impl,
         llm_agent=llm_agent,
+        llm_agent_pool=llm_agent_pool,
         llm_args_agent=llm_args_agent,
         llm_user=llm_user,
+        llm_user_pool=llm_user_pool,
         llm_args_user=llm_args_user,
         llm_orchestrator=llm_orchestrator,
         llm_args_orchestrator=llm_args_orchestrator,
@@ -301,8 +318,10 @@ def run_tasks(
             agent=agent,
             user=user,
             llm_agent=llm_agent,
+            llm_agent_pool=llm_agent_pool,
             llm_args_agent=llm_args_agent,
             llm_user=llm_user,
+            llm_user_pool=llm_user_pool,
             llm_args_user=llm_args_user,
             llm_orchestrator=llm_orchestrator,
             llm_args_orchestrator=llm_args_orchestrator,
@@ -357,8 +376,10 @@ def run_task(
     agent: str,
     user: str,
     llm_agent: Optional[str] = None,
+    llm_agent_pool: Optional[list[str]] = None,
     llm_args_agent: Optional[dict] = None,
     llm_user: Optional[str] = None,
+    llm_user_pool: Optional[list[str]] = None,
     llm_args_user: Optional[dict] = None,
     llm_orchestrator: Optional[str] = None,
     llm_args_orchestrator: Optional[dict] = None,
@@ -477,6 +498,8 @@ def run_task(
         cur_transfer_dir=cur_transfer_dir,
         model_config_path=model_config_path,
         use_model_tool=use_model_tool,
+        agent_model_pool=llm_agent_pool,
+        user_model_pool=llm_user_pool,
     )
     logger.info(f"[INFO] run_task: Orchestrator created, starting run()")
     simulation = orchestrator.run()
@@ -506,8 +529,10 @@ def get_info(
     user: str,
     orchestrator_impl: str,
     llm_agent: Optional[str] = None,
+    llm_agent_pool: Optional[list[str]] = None,
     llm_args_agent: Optional[dict] = None,
     llm_user: Optional[str] = None,
+    llm_user_pool: Optional[list[str]] = None,
     llm_args_user: Optional[dict] = None,
     llm_orchestrator: Optional[str] = None,
     llm_args_orchestrator: Optional[dict] = None,
@@ -516,6 +541,13 @@ def get_info(
     max_errors: int = 10,
     seed: Optional[int] = None,
 ) -> Info:
+    # Keep backward compatibility while allowing multi-model pools.
+    # We store the currently configured default model in info.llm.
+    if llm_agent is None and llm_agent_pool:
+        llm_agent = llm_agent_pool[0]
+    if llm_user is None and llm_user_pool:
+        llm_user = llm_user_pool[0]
+
     user_info = UserInfo(
         implementation=user,
         llm=llm_user,

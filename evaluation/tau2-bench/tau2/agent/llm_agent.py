@@ -134,6 +134,29 @@ class LLMAgent(LocalAgent[LLMAgentState]):
         state.messages.append(assistant_message)
         return assistant_message, state
 
+    def generate_next_message_with_model(
+        self, message: ValidAgentInputMessage, state: LLMAgentState, llm_model: str
+    ) -> tuple[AssistantMessage, LLMAgentState]:
+        """Generate the next message using a per-turn model override."""
+        if isinstance(message, MultiToolMessage):
+            state.messages.extend(message.tool_messages)
+        else:
+            state.messages.append(message)
+        messages = state.system_messages + state.messages
+        assistant_message = generate(
+            model=llm_model,
+            tools=self.tools,
+            messages=messages,
+            role='assistant',
+            cur_transfer_dir=self.cur_transfer_dir,
+            use_model_tool=self.use_model_tool,
+            model_config_path=self.model_config_path,
+            domain=self.domain,
+            **self.llm_args,
+        )
+        state.messages.append(assistant_message)
+        return assistant_message, state
+
     def set_seed(self, seed: int):
         """Set the seed for the LLM."""
         if self.llm is None:
